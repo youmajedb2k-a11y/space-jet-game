@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#050b18">
+<title>SPACE JET — F-35 Mission (2.1 Fixed)</title>
+<style>
+:root{color-scheme:dark;--cyan:#70efff;--blue:#17365a;--panel:rgba(5,15,32,.82)}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#020611;color:#eef7ff;font-family:Arial,Helvetica,sans-serif}
+body{display:grid;place-items:center}
+#game{position:relative;width:min(100vw,480px);height:min(100dvh,850px);overflow:hidden;isolation:isolate;background:#061126;border:1px solid #29476e;box-shadow:0 0 45px #061a38;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#hud{position:absolute;z-index:3;top:0;left:0;right:0;padding:12px 12px 0;pointer-events:none}
+#stats{display:flex;justify-content:space-between;align-items:center;gap:5px;font-size:11px;letter-spacing:1px;text-shadow:0 2px 6px #000}
+.stat{background:rgba(2,10,24,.58);border:1px solid rgba(122,190,240,.2);border-radius:9px;padding:7px 9px;white-space:nowrap}
+.stat b{color:#fff;font-size:14px;letter-spacing:0}
+#topActions{display:flex;justify-content:flex-end;gap:6px;margin-top:8px;pointer-events:auto}
+.smallBtn{border:1px solid rgba(124,205,255,.35);background:rgba(5,20,42,.78);color:#d9f4ff;border-radius:8px;padding:6px 9px;font-size:10px;font-weight:bold;letter-spacing:.5px;cursor:pointer}
+.smallBtn:active,.menuBtn:active{transform:scale(.97)}
+#powerStatus{position:absolute;z-index:3;left:12px;right:12px;bottom:12px;display:flex;justify-content:center;gap:7px;pointer-events:none;flex-wrap:wrap}
+.powerTag{padding:6px 9px;border-radius:20px;background:rgba(3,14,31,.78);border:1px solid rgba(112,239,255,.4);font-size:10px;color:#dffaff;text-shadow:0 1px 3px #000}
+#overlay{position:absolute;z-index:5;inset:0;display:flex;align-items:center;justify-content:center;padding:28px;background:linear-gradient(180deg,rgba(2,8,20,.69),rgba(2,8,20,.9));text-align:center}
+#panel{width:min(100%,340px);padding:27px 21px;border:1px solid rgba(124,204,255,.34);border-radius:20px;background:linear-gradient(145deg,rgba(12,35,65,.92),rgba(3,12,29,.96));box-shadow:0 0 45px rgba(15,135,220,.13),inset 0 1px rgba(255,255,255,.08)}
+#panel h1{margin:0 0 7px;color:#8af3ff;font-size:31px;letter-spacing:3px;text-shadow:0 0 18px rgba(65,220,255,.45)}
+#panel .sub{margin:0 0 18px;color:#afc9e5;font-size:12px;line-height:1.7;letter-spacing:.8px}
+.settings{display:flex;justify-content:center;gap:8px;margin:13px 0 17px;flex-wrap:wrap}
+.menuBtn{border:1px solid rgba(130,208,255,.35);border-radius:10px;padding:10px 12px;background:rgba(17,48,81,.85);color:#dff8ff;font-size:11px;font-weight:bold;cursor:pointer}
+#mainAction{width:100%;padding:14px;border:0;border-radius:11px;background:linear-gradient(90deg,#1ac7e8,#67f1ff);color:#032035;font-size:15px;font-weight:900;letter-spacing:1.3px;cursor:pointer;box-shadow:0 7px 24px rgba(0,203,255,.2)}
+#help{margin-top:14px;color:#7f9cbd;font-size:10px;line-height:1.7}
+.hidden{display:none!important}
+@media(max-width:360px){#stats{font-size:9px}.stat{padding:6px 7px}#panel h1{font-size:26px}}
+</style>
+</head>
+<body>
+<div id="game">
+ <canvas id="scene" aria-label="Space Jet game"></canvas>
+ <div id="hud">
+  <div id="stats">
+   <div class="stat">SCORE <b id="score">0</b></div>
+   <div class="stat">BEST <b id="best">0</b></div>
+   <div class="stat">SPEED <b id="speed">1.0x</b></div>
+  </div>
+  <div id="topActions">
+   <button class="smallBtn" id="musicBtn">♫ MUSIC ON</button>
+   <button class="smallBtn" id="sfxBtn">◖ SFX ON</button>
+   <button class="smallBtn" id="pauseBtn">Ⅱ PAUSE</button>
+  </div>
+ </div>
+ <div id="powerStatus"></div>
+ <div id="overlay">
+  <div id="panel">
+   <h1 id="panelTitle">SPACE JET</h1>
+   <p class="sub" id="panelText">F-35 LIGHTNING II · SPACE DEFENSE<br>DESTROY EVERY ASTEROID AND MINE.<br>ONE MISS OR COLLISION ENDS THE MISSION.<br>SHIELD DEFLECTS HITS FOR 10 SECONDS.</p>
+   <div class="settings">
+    <button class="menuBtn" id="menuMusic">♫ MUSIC: ON</button>
+    <button class="menuBtn" id="menuSfx">◖ SFX: ON</button>
+   </div>
+   <button id="mainAction">START MISSION</button>
+   <div id="help">Move your mouse or drag your finger to steer.<br>Auto-fire is enabled. Destroy EVERY threat!</div>
+  </div>
+ </div>
+</div>
+<script>
+(() => {
+'use strict';
+const game=document.getElementById('game'), canvas=document.getElementById('scene'), ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+const scoreEl=$('score'),bestEl=$('best'),speedEl=$('speed'),overlay=$('overlay'),panelTitle=$('panelTitle'),panelText=$('panelText'),mainAction=$('mainAction'),powerStatus=$('powerStatus');
+let W=0,H=0,dpr=1,mode='menu',lastTime=0,elapsed=0,score=0,best=Number(localStorage.getItem('spaceJetBest')||0),nextShieldAt=60;
+let player={x:0,y:0,tx:0,ty:0,shield:0};
+let bullets=[],objects=[],particles=[],stars=[],dragging=false,shootClock=0,spawnClock=0,screenShake=0;
+let musicOn=localStorage.getItem('spaceJetMusic')!=='off',sfxOn=localStorage.getItem('spaceJetSfx')!=='off';
+let audioCtx=null,sfxBus=null,musicBus=null,musicNodes=[],musicTimer=null,musicStep=0;
+bestEl.textContent=best;
+
+function resize(){
+ const r=game.getBoundingClientRect(); W=r.width;H=r.height;dpr=Math.min(window.devicePixelRatio||1,2);
+ canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
+ if(!player.x){player.x=W/2;player.tx=W/2;player.y=H*.76;player.ty=H*.76;}
+ player.x=clamp(player.x,38,W-38);player.tx=clamp(player.tx,38,W-38);player.y=clamp(player.y,105,H-82);player.ty=clamp(player.ty,105,H-82);
+ if(!stars.length)createStars();
+}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
+window.addEventListener('resize',resize);resize();
+function createStars(){stars=[];for(let i=0;i<105;i++)stars.push({x:Math.random()*W,y:Math.random()*H,z:.4+Math.random()*1.8,alpha:.25+Math.random()*.7,phase:Math.random()*7});}
+
+// Original synthesized audio: no downloaded music or sound files are required.
+function setupAudio(){
+ if(audioCtx){if(audioCtx.state==='suspended')audioCtx.resume();return;}
+ const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+ audioCtx=new AC();sfxBus=audioCtx.createGain();musicBus=audioCtx.createGain();
+ sfxBus.gain.value=sfxOn?.72:0;musicBus.gain.value=musicOn?.16:0;
+ sfxBus.connect(audioCtx.destination);musicBus.connect(audioCtx.destination);
+}
+function stopMusic(){if(musicTimer){clearInterval(musicTimer);musicTimer=null;}musicNodes.forEach(n=>{try{n.stop();}catch(e){}try{n.disconnect();}catch(e){}});musicNodes=[];}
+function startMusic(){
+ if(!musicOn||!audioCtx||musicTimer)return;
+ const now=audioCtx.currentTime;
+ [[55,'sine',.22],[82.41,'triangle',.09],[110,'sine',.055]].forEach(([f,type,g])=>{
+  const o=audioCtx.createOscillator(),v=audioCtx.createGain();o.type=type;o.frequency.value=f;v.gain.value=g;o.connect(v);v.connect(musicBus);o.start();musicNodes.push(o,v);
+ });
+ const notes=[220,261.63,329.63,392,329.63,293.66,261.63,196];musicStep=0;
+ const playNote=()=>{if(!audioCtx||!musicOn)return;const t=audioCtx.currentTime,o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type='sine';o.frequency.value=notes[musicStep++%notes.length];g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(.095,t+.035);g.gain.exponentialRampToValueAtTime(.0001,t+.42);o.connect(g);g.connect(musicBus);o.start(t);o.stop(t+.45);};
+ playNote();musicTimer=setInterval(playNote,460);
+}
+function setAudioButtons(){
+ $('musicBtn').textContent='♫ MUSIC '+(musicOn?'ON':'OFF');$('sfxBtn').textContent='◖ SFX '+(sfxOn?'ON':'OFF');
+ $('menuMusic').textContent='♫ MUSIC: '+(musicOn?'ON':'OFF');$('menuSfx').textContent='◖ SFX: '+(sfxOn?'ON':'OFF');
+ if(musicBus)musicBus.gain.setTargetAtTime(musicOn?.16:0,audioCtx.currentTime,.08);
+ if(sfxBus)sfxBus.gain.setTargetAtTime(sfxOn?.72:0,audioCtx.currentTime,.04);
+ if(musicOn&&audioCtx&&mode!=='paused')startMusic();else stopMusic();
+ localStorage.setItem('spaceJetMusic',musicOn?'on':'off');localStorage.setItem('spaceJetSfx',sfxOn?'on':'off');
+}
+function tone(freq,duration,type='sine',volume=.16,endFreq=null){
+ if(!sfxOn||!audioCtx||!sfxBus)return;const t=audioCtx.currentTime,o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=type;o.frequency.setValueAtTime(freq,t);if(endFreq)o.frequency.exponentialRampToValueAtTime(Math.max(20,endFreq),t+duration);g.gain.setValueAtTime(volume,t);g.gain.exponentialRampToValueAtTime(.0001,t+duration);o.connect(g);g.connect(sfxBus);o.start(t);o.stop(t+duration);
+}
+function noise(duration=.28,volume=.2){
+ if(!sfxOn||!audioCtx||!sfxBus)return;const len=Math.floor(audioCtx.sampleRate*duration),buf=audioCtx.createBuffer(1,len,audioCtx.sampleRate),data=buf.getChannelData(0);for(let i=0;i<len;i++)data[i]=(Math.random()*2-1)*(1-i/len);const src=audioCtx.createBufferSource(),filter=audioCtx.createBiquadFilter(),g=audioCtx.createGain();src.buffer=buf;filter.type='lowpass';filter.frequency.value=1100;g.gain.value=volume;src.connect(filter);filter.connect(g);g.connect(sfxBus);src.start();
+}
+function sfx(kind){if(!sfxOn)return;if(kind==='shoot')tone(720,.075,'square',.045,390);if(kind==='boom'){noise(.32,.28);tone(115,.24,'sawtooth',.12,42);}if(kind==='pickup'){tone(520,.12,'sine',.11,780);setTimeout(()=>tone(780,.16,'sine',.09,1040),75);}if(kind==='hit'){tone(155,.3,'sawtooth',.18,48);noise(.18,.1);}if(kind==='shield')tone(300,.42,'sine',.12,900);}
+
+function toggleMusic(){musicOn=!musicOn;setupAudio();setAudioButtons();}
+function toggleSfx(){sfxOn=!sfxOn;setupAudio();setAudioButtons();}
+$('musicBtn').addEventListener('click',toggleMusic);$('menuMusic').addEventListener('click',toggleMusic);
+$('sfxBtn').addEventListener('click',toggleSfx);$('menuSfx').addEventListener('click',toggleSfx);
+setAudioButtons();
+
+function setOverlay(title,text,button,action,showSettings=true){
+ panelTitle.textContent=title;panelText.innerHTML=text;mainAction.textContent=button;mainAction.onclick=action;
+ document.querySelector('.settings').classList.toggle('hidden',!showSettings);overlay.classList.remove('hidden');
+}
+function updateHud(){
+ scoreEl.textContent=score;bestEl.textContent=best;
+ const multiplier=1+Math.min(elapsed/75,1.5);
+ speedEl.textContent=multiplier.toFixed(1)+'x';
+ powerStatus.innerHTML=player.shield>0?'<span class="powerTag">🛡 SHIELD ACTIVE · '+Math.ceil(player.shield)+'s</span>':'';
+}
+function startGame(){
+ setupAudio();if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume();setAudioButtons();
+ bullets=[];objects=[];particles=[];score=0;elapsed=0;nextShieldAt=60;shootClock=0;spawnClock=.45;screenShake=0;
+ player.x=W/2;player.tx=W/2;player.y=H*.76;player.ty=H*.76;player.shield=0;
+ mode='playing';overlay.classList.add('hidden');lastTime=performance.now();updateHud();if(musicOn)startMusic();
+}
+
+function pauseGame(){if(mode!=='playing')return;mode='paused';stopMusic();setOverlay('MISSION PAUSED','Take a breather, pilot.<br>Your mission is safely paused.','RESUME MISSION',resumeGame,true);}
+function resumeGame(){if(mode!=='paused')return;setupAudio();if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume();mode='playing';overlay.classList.add('hidden');lastTime=performance.now();if(musicOn)startMusic();}
+function endGame(reason='MISSION FAILED'){
+ if(mode!=='playing')return;
+ mode='over';stopMusic();
+ if(score>best){best=score;localStorage.setItem('spaceJetBest',best);}
+ bestEl.textContent=best;
+ setOverlay(reason,'FINAL SCORE: <b>'+score+'</b><br>PERSONAL BEST: <b>'+best+'</b><br><br>Every incoming threat must be destroyed.','RETRY MISSION',startGame,true);
+}
+
+$('pauseBtn').addEventListener('click',pauseGame);
+mainAction.onclick=startGame;
+
+function pointFromEvent(e){const r=game.getBoundingClientRect();player.tx=clamp(e.clientX-r.left,38,W-38);player.ty=clamp(e.clientY-r.top,105,H-82);}
+game.addEventListener('pointerdown',e=>{if(mode!=='playing'||e.target.closest('button'))return;if(e.pointerType!=='mouse'){dragging=true;try{game.setPointerCapture(e.pointerId);}catch(err){}}pointFromEvent(e);});
+game.addEventListener('pointermove',e=>{if(mode!=='playing'||e.target.closest('button'))return;if(e.pointerType==='mouse'||dragging)pointFromEvent(e);});
+['pointerup','pointercancel','pointerleave'].forEach(ev=>game.addEventListener(ev,()=>{dragging=false;}));
+
+function currentDifficulty(){return 1+Math.min(elapsed/75,1.5);}
+function spawnObject(){
+ // The normal stream contains only dangerous objects: rocks and mines.
+ const type=Math.random()<.76?'asteroid':'mine';
+ const size=type==='asteroid'?18+Math.random()*13:17;
+ const sides=9+Math.floor(Math.random()*5),shape=[];for(let i=0;i<sides;i++)shape.push(.72+Math.random()*.38);
+ const baseSpeed=(type==='asteroid'?142:165)+Math.random()*42;
+ objects.push({type,x:30+Math.random()*(W-60),y:-45,size,rot:Math.random()*6,spin:(Math.random()-.5)*1.8,baseSpeed,speed:baseSpeed*currentDifficulty(),shape,hp:type==='asteroid'&&Math.random()<.18?2:1,pulse:Math.random()*6});
+}
+function spawnShield(){
+ const baseSpeed=125;
+ objects.push({type:'shield',x:34+Math.random()*(W-68),y:-48,size:16,rot:Math.random()*6,spin:(Math.random()-.5)*1.2,baseSpeed,speed:baseSpeed*currentDifficulty(),hp:1,pulse:Math.random()*6});
+}
+
+function fire(){
+ const offsets=[-7,7];offsets.forEach(off=>bullets.push({x:player.x+off,y:player.y-39,vx:0,vy:-680,life:1.8}));sfx('shoot');
+}
+function burst(x,y,color,count=18){for(let i=0;i<count;i++){const a=Math.random()*Math.PI*2,sp=45+Math.random()*230;particles.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:.35+Math.random()*.5,max:.85,size:2+Math.random()*4,color});}}
+function collect(o){
+ if(o.type==='shield'){
+  player.shield=10;score+=20;burst(o.x,o.y,'#5daaff',20);sfx('shield');
+ }
+ updateHud();
+}
+
+
+// Draw a detailed top-down F-35-inspired aircraft silhouette in Canvas.
+function drawJet(x,y,now){
+ ctx.save();ctx.translate(x,y);const scale=.88;ctx.scale(scale,scale);
+ // Engine exhaust
+ const flame=18;const fg=ctx.createLinearGradient(0,28,0,28+flame);fg.addColorStop(0,'#bafaff');fg.addColorStop(.35,'#34dfff');fg.addColorStop(1,'rgba(20,115,255,0)');ctx.fillStyle=fg;ctx.beginPath();ctx.moveTo(-8,27);ctx.lineTo(0,28+flame+Math.sin(now/55)*3);ctx.lineTo(8,27);ctx.closePath();ctx.fill();
+ // Ground glow
+ ctx.shadowColor='#36dfff';ctx.shadowBlur=18;ctx.fillStyle='rgba(20,165,255,.18)';ctx.beginPath();ctx.ellipse(0,4,35,40,0,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+ const metal=ctx.createLinearGradient(-34,-8,34,15);metal.addColorStop(0,'#263d55');metal.addColorStop(.32,'#c6d7e4');metal.addColorStop(.52,'#647e96');metal.addColorStop(.72,'#d5e1e9');metal.addColorStop(1,'#1c3049');
+ // Main wings and body silhouette
+ ctx.beginPath();ctx.moveTo(-8,-30);ctx.lineTo(-21,-17);ctx.lineTo(-47,10);ctx.lineTo(-43,25);ctx.lineTo(-17,17);ctx.lineTo(-12,31);ctx.lineTo(-7,25);ctx.lineTo(0,43);ctx.lineTo(7,25);ctx.lineTo(12,31);ctx.lineTo(17,17);ctx.lineTo(43,25);ctx.lineTo(47,10);ctx.lineTo(21,-17);ctx.lineTo(8,-30);ctx.closePath();ctx.fillStyle=metal;ctx.fill();ctx.strokeStyle='#d3e6f4';ctx.lineWidth=1.3;ctx.stroke();
+ // Tail fins
+ ctx.fillStyle='#405a73';ctx.beginPath();ctx.moveTo(-14,13);ctx.lineTo(-25,36);ctx.lineTo(-10,29);ctx.lineTo(-3,17);ctx.closePath();ctx.fill();ctx.stroke();
+ ctx.beginPath();ctx.moveTo(14,13);ctx.lineTo(25,36);ctx.lineTo(10,29);ctx.lineTo(3,17);ctx.closePath();ctx.fill();ctx.stroke();
+ // Fuselage
+ ctx.beginPath();ctx.moveTo(0,-49);ctx.lineTo(7,-34);ctx.lineTo(10,-12);ctx.lineTo(8,22);ctx.lineTo(0,43);ctx.lineTo(-8,22);ctx.lineTo(-10,-12);ctx.lineTo(-7,-34);ctx.closePath();ctx.fillStyle=metal;ctx.fill();ctx.strokeStyle='#e5f5ff';ctx.lineWidth=1.1;ctx.stroke();
+ // Cockpit canopy
+ const glass=ctx.createLinearGradient(-5,-38,5,-9);glass.addColorStop(0,'#c9f7ff');glass.addColorStop(.25,'#397ca5');glass.addColorStop(1,'#102a46');ctx.beginPath();ctx.moveTo(0,-40);ctx.quadraticCurveTo(8,-29,5,-15);ctx.lineTo(0,-8);ctx.lineTo(-5,-15);ctx.quadraticCurveTo(-8,-29,0,-40);ctx.fillStyle=glass;ctx.fill();ctx.strokeStyle='#baf7ff';ctx.lineWidth=1;ctx.stroke();
+ // Panel lines and stealth details
+ ctx.strokeStyle='rgba(13,34,54,.85)';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(-8,-8);ctx.lineTo(-34,15);ctx.moveTo(8,-8);ctx.lineTo(34,15);ctx.moveTo(-8,18);ctx.lineTo(-16,23);ctx.moveTo(8,18);ctx.lineTo(16,23);ctx.stroke();
+ ctx.fillStyle='#243d55';ctx.fillRect(-3,26,6,7);ctx.fillStyle='#9df7ff';ctx.fillRect(-2,28,4,3);
+ // Shield ring
+ if(player.shield>0){ctx.strokeStyle='rgba(88,196,255,.78)';ctx.lineWidth=2;ctx.shadowColor='#49bdff';ctx.shadowBlur=17;ctx.beginPath();ctx.ellipse(0,0,54,59,0,0,Math.PI*2);ctx.stroke();ctx.shadowBlur=0;}
+ ctx.restore();
+}
+function drawAsteroid(o){
+ ctx.save();ctx.translate(o.x,o.y);ctx.rotate(o.rot);const r=o.size;
+ const g=ctx.createRadialGradient(-r*.35,-r*.4,2,r*.15,r*.2,r*1.3);g.addColorStop(0,'#c3cbd3');g.addColorStop(.32,'#68798c');g.addColorStop(.72,'#354356');g.addColorStop(1,'#111b2b');
+ ctx.beginPath();o.shape.forEach((v,i)=>{const a=i/o.shape.length*Math.PI*2,px=Math.cos(a)*r*v,py=Math.sin(a)*r*v;i?ctx.lineTo(px,py):ctx.moveTo(px,py);});ctx.closePath();ctx.fillStyle=g;ctx.fill();ctx.strokeStyle='#96a9bd';ctx.lineWidth=1.2;ctx.stroke();
+ [[-.3,-.2,.19],[.35,.28,.13],[-.05,.48,.09]].forEach(([cx,cy,cr])=>{ctx.fillStyle='rgba(13,23,37,.43)';ctx.beginPath();ctx.arc(cx*r,cy*r,cr*r,0,Math.PI*2);ctx.fill();ctx.strokeStyle='rgba(193,206,220,.2)';ctx.stroke();});ctx.restore();
+}
+function drawObject(o,now){
+ if(o.type==='asteroid'){drawAsteroid(o);return;}
+ ctx.save();ctx.translate(o.x,o.y);ctx.rotate(o.rot);
+ if(o.type==='mine'){
+  const pulse=1+Math.sin(now/100+o.pulse)*.09;ctx.scale(pulse,pulse);ctx.shadowColor='#ff435f';ctx.shadowBlur=15;
+  for(let i=0;i<8;i++){ctx.rotate(Math.PI/4);ctx.fillStyle='#8d263f';ctx.beginPath();ctx.moveTo(-3,-8);ctx.lineTo(0,-24);ctx.lineTo(3,-8);ctx.fill();}
+  const g=ctx.createRadialGradient(-5,-6,1,0,0,18);g.addColorStop(0,'#ffb0a4');g.addColorStop(.3,'#fa5368');g.addColorStop(1,'#4c1329');ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,15,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#ff9aa9';ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle='#ffe5a4';ctx.beginPath();ctx.arc(-4,-4,3,0,Math.PI*2);ctx.fill();
+ }else if(o.type==='shield'){
+  const pulse=1+Math.sin(now/125+o.pulse)*.08;ctx.scale(pulse,pulse);ctx.shadowColor='#56baff';ctx.shadowBlur=20;
+  ctx.beginPath();ctx.moveTo(0,-21);ctx.lineTo(17,-13);ctx.lineTo(15,5);ctx.quadraticCurveTo(10,17,0,22);ctx.quadraticCurveTo(-10,17,-15,5);ctx.lineTo(-17,-13);ctx.closePath();
+  const g=ctx.createLinearGradient(-14,-18,14,20);g.addColorStop(0,'#efffff');g.addColorStop(.45,'#55bdff');g.addColorStop(1,'#1250a2');ctx.fillStyle=g;ctx.fill();ctx.strokeStyle='#d7f7ff';ctx.lineWidth=2;ctx.stroke();
+  ctx.shadowBlur=0;ctx.fillStyle='#fff';ctx.font='bold 13px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('S',0,1);
+ }
+ ctx.restore();
+}
+
+function render(now){
+ ctx.save();if(screenShake>0){ctx.translate((Math.random()-.5)*screenShake,(Math.random()-.5)*screenShake);}
+ const bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#07152c');bg.addColorStop(.52,'#102447');bg.addColorStop(1,'#030a18');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+ // Nebula clouds
+ [[W*.2,H*.28,150,'rgba(36,104,176,.18)'],[W*.82,H*.55,180,'rgba(92,39,139,.13)'],[W*.45,H*.88,145,'rgba(13,127,166,.10)']].forEach(([x,y,r,c])=>{const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,c);g.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2);});
+ // distant planet
+ ctx.save();ctx.globalAlpha=.34;const px=W*.78,py=H*.28,pr=Math.min(W,H)*.105;const pg=ctx.createRadialGradient(px-pr*.35,py-pr*.4,2,px,py,pr);pg.addColorStop(0,'#8ab5d7');pg.addColorStop(.55,'#385e83');pg.addColorStop(1,'#101c38');ctx.fillStyle=pg;ctx.beginPath();ctx.arc(px,py,pr,0,Math.PI*2);ctx.fill();ctx.strokeStyle='rgba(125,203,255,.28)';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(px,py,pr*1.55,pr*.35,-.28,0,Math.PI*2);ctx.stroke();ctx.restore();
+ stars.forEach(s=>{ctx.globalAlpha=s.alpha*(.75+.25*Math.sin(now/550+s.phase));ctx.fillStyle='#d6ecff';ctx.beginPath();ctx.arc(s.x,s.y,s.z,0,Math.PI*2);ctx.fill();});ctx.globalAlpha=1;
+ // faint navigation arcs
+ ctx.strokeStyle='rgba(100,167,220,.07)';ctx.lineWidth=1;ctx.beginPath();ctx.arc(W/2,H*.55,W*.42,Math.PI*1.08,Math.PI*1.92);ctx.stroke();
+ bullets.forEach(b=>{ctx.save();ctx.shadowColor='#65faff';ctx.shadowBlur=15;ctx.fillStyle='#bafcff';ctx.fillRect(b.x-2,b.y-11,4,22);ctx.restore();});
+ objects.forEach(o=>drawObject(o,now));
+ particles.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life/p.max);ctx.fillStyle=p.color;ctx.shadowColor=p.color;ctx.shadowBlur=10;ctx.beginPath();ctx.arc(p.x,p.y,p.size,0,Math.PI*2);ctx.fill();});ctx.globalAlpha=1;ctx.shadowBlur=0;
+ if(mode!=='over')drawJet(player.x,player.y,now);
+ ctx.restore();
+}
+function update(dt){
+ elapsed+=dt;
+ const difficulty=currentDifficulty();
+ player.x+=(player.tx-player.x)*Math.min(1,dt*13);player.y+=(player.ty-player.y)*Math.min(1,dt*13);
+ player.shield=Math.max(0,player.shield-dt);screenShake=Math.max(0,screenShake-dt*28);
+ stars.forEach(s=>{s.y+=(22+s.z*35)*difficulty*dt;if(s.y>H){s.y=0;s.x=Math.random()*W;}});
+ shootClock+=dt;if(shootClock>=.29){fire();shootClock=0;}
+ // The hazard stream gets faster and denser as mission time increases.
+ spawnClock+=dt;const spawnEvery=Math.max(.38,1.02-elapsed*.0048);if(spawnClock>=spawnEvery){spawnObject();spawnClock=0;}
+ // One shield pickup appears about once every 60 seconds.
+ if(elapsed>=nextShieldAt){
+  if(!objects.some(o=>o.type==='shield'))spawnShield();
+  nextShieldAt+=60;
+ }
+ bullets.forEach(b=>{b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;});bullets=bullets.filter(b=>b.life>0&&b.y>-30);
+ objects.forEach(o=>{o.speed=o.baseSpeed*difficulty;o.y+=o.speed*dt;o.rot+=o.spin*dt;});
+ for(let i=objects.length-1;i>=0;i--){
+  const o=objects[i];
+  if(o.type==='shield'){
+   if(Math.hypot(o.x-player.x,o.y-player.y)<o.size+29){collect(o);objects.splice(i,1);continue;}
+   // Missing a shield is safe; it is not a threat.
+   if(o.y>H+o.size+5)objects.splice(i,1);
+   continue;
+  }
+  // Every rock and mine must be destroyed by fire or neutralized by the shield.
+  let destroyed=false;
+  for(let j=bullets.length-1;j>=0;j--){
+   const b=bullets[j];
+   if(Math.hypot(o.x-b.x,o.y-b.y)<o.size+7){
+    bullets.splice(j,1);o.hp--;burst(b.x,b.y,o.type==='mine'?'#ff7187':'#a9d8ed',4);
+    if(o.hp<=0){score+=o.type==='mine'?25:10;burst(o.x,o.y,o.type==='mine'?'#ff785e':'#d7e8f5',o.type==='mine'?23:17);sfx('boom');objects.splice(i,1);destroyed=true;updateHud();}
+    break;
+   }
+  }
+  if(destroyed)continue;
+  // A collected shield protects the aircraft for 10 seconds and neutralizes contact threats.
+  if(Math.hypot(o.x-player.x,o.y-player.y)<o.size+22){
+   if(player.shield>0){burst(o.x,o.y,'#63cfff',22);sfx('shield');objects.splice(i,1);continue;}
+   burst(player.x,player.y,'#ff765f',28);screenShake=13;sfx('hit');endGame('AIRCRAFT DESTROYED');return;
+  }
+  // Any live threat escaping past the bottom ends the mission immediately.
+  if(o.y>H+o.size){burst(o.x,H-8,'#ff765f',12);sfx('hit');endGame('THREAT ESCAPED');return;}
+ }
+ particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.08,dt);p.vy*=Math.pow(.08,dt);p.life-=dt;});particles=particles.filter(p=>p.life>0);
+ updateHud();
+}
+
+// A single permanent animation loop drives menu, gameplay and pause screens.
+// This avoids competing requestAnimationFrame loops when the mission starts/resumes.
+function animationLoop(now){
+ const dt=lastTime?Math.min(Math.max((now-lastTime)/1000,0),.035):0;
+ lastTime=now;
+ try{
+  if(mode==='playing') update(dt);
+  render(now);
+ }catch(err){
+  console.error('SPACE JET runtime error:',err);
+  mode='error';
+  stopMusic();
+  setOverlay('GAME ERROR','The game encountered an error.<br>Open the browser console for details.','RESTART MISSION',startGame,true);
+ }
+ requestAnimationFrame(animationLoop);
+}
+// Start one loop once. It continues through menu, gameplay, pause and game over.
+requestAnimationFrame(animationLoop);
+})();
+</script>
+</body>
+</html>
