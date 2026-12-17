@@ -62,6 +62,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
   </div>
  </div>
 </div>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
 (() => {
 'use strict';
@@ -146,9 +147,45 @@ function startGame(){
 
 function pauseGame(){if(mode!=='playing')return;mode='paused';stopMusic();setOverlay('MISSION PAUSED','Take a breather, pilot.<br>Your mission is safely paused.','RESUME MISSION',resumeGame,true);}
 function resumeGame(){if(mode!=='paused')return;setupAudio();if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume();mode='playing';overlay.classList.add('hidden');lastTime=performance.now();if(musicOn)startMusic();}
-function endGame(reason='MISSION FAILED'){
- if(mode!=='playing')return;
+async function submitScore(finalScore) {
+  const telegram = window.Telegram?.WebApp;
+  const initData = telegram?.initData;
+
+  if (!initData) {
+    console.warn("Game is not opened as a Telegram Mini App");
+    return;
+  }
+
+  try {
+    const result = await fetch(
+      "https://cnxdqbtfuvsuxlnjdnsh.supabase.co/functions/v1/save-score",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          score: finalScore,
+          initData: initData
+        })
+      }
+    );
+
+    const data = await result.json();
+
+    if (!result.ok) {
+      throw new Error(data.error || "Score submission failed");
+    }
+
+    console.log("🏆 Score saved:", data);
+  } catch (error) {
+    console.error("Leaderboard error:", error);
+  }
+}
+ function endGame(reason='MISSION FAILED'){
+  if(mode!=='playing')return;
  mode='over';stopMusic();
+  submitScore(score);
  if(score>best){best=score;localStorage.setItem('spaceJetBest',best);}
  bestEl.textContent=best;
  setOverlay(reason,'FINAL SCORE: <b>'+score+'</b><br>PERSONAL BEST: <b>'+best+'</b><br><br>Every incoming threat must be destroyed.','RETRY MISSION',startGame,true);
