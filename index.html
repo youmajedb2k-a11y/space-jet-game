@@ -29,6 +29,20 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .menuBtn{border:1px solid rgba(130,208,255,.35);border-radius:10px;padding:10px 12px;background:rgba(17,48,81,.85);color:#dff8ff;font-size:11px;font-weight:bold;cursor:pointer}
 #mainAction{width:100%;padding:14px;border:0;border-radius:11px;background:linear-gradient(90deg,#1ac7e8,#67f1ff);color:#032035;font-size:15px;font-weight:900;letter-spacing:1.3px;cursor:pointer;box-shadow:0 7px 24px rgba(0,203,255,.2)}
 #help{margin-top:14px;color:#7f9cbd;font-size:10px;line-height:1.7}
+#board{margin:0 0 14px;text-align:left}
+#board h2{margin:0 0 8px;color:#8af3ff;font-size:12px;letter-spacing:2px;text-align:center}
+#boardList{max-height:176px;overflow-y:auto;border:1px solid rgba(124,204,255,.2);border-radius:10px;background:rgba(2,10,24,.5)}
+.row{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:12px;border-bottom:1px solid rgba(124,204,255,.08)}
+.row:last-child{border-bottom:0}
+.row .rk{width:26px;color:#7f9cbd;font-weight:bold}
+.row .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#dff8ff}
+.row .sc{color:#fff;font-weight:bold}
+.row.me{background:rgba(26,199,232,.18)}
+.row.me .nm,.row.me .rk{color:#8af3ff}
+.row.top1 .rk{color:#ffd45e}.row.top2 .rk{color:#d5dde6}.row.top3 .rk{color:#e0a070}
+.boardMsg{padding:12px;text-align:center;font-size:11px;color:#7f9cbd}
+#myRank{margin-top:8px;text-align:center;font-size:12px;color:#afc9e5}
+#myRank b{color:#8af3ff}
 .hidden{display:none!important}
 @media(max-width:360px){#stats{font-size:9px}.stat{padding:6px 7px}#panel h1{font-size:26px}}
 </style>
@@ -53,7 +67,8 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
   <div id="panel">
    <h1 id="panelTitle">SPACE JET</h1>
    <p class="sub" id="panelText">F-35 LIGHTNING II · SPACE DEFENSE<br>DESTROY EVERY ASTEROID AND MINE.<br>ONE MISS OR COLLISION ENDS THE MISSION.<br>SHIELD DEFLECTS HITS FOR 10 SECONDS.</p>
-   <div class="settings">
+   <div id="board" class="hidden"></div>
+<div class="settings">
     <button class="menuBtn" id="menuMusic">♫ MUSIC: ON</button>
     <button class="menuBtn" id="menuSfx">◖ SFX: ON</button>
    </div>
@@ -68,14 +83,13 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 'use strict';
 const game=document.getElementById('game'), canvas=document.getElementById('scene'), ctx=canvas.getContext('2d');
 const $=id=>document.getElementById(id);
-const scoreEl=$('score'),bestEl=$('best'),speedEl=$('speed'),overlay=$('overlay'),panelTitle=$('panelTitle'),panelText=$('panelText'),mainAction=$('mainAction'),powerStatus=$('powerStatus');
+const scoreEl=$('score'),bestEl=$('best'),speedEl=$('speed'),overlay=$('overlay'),panelTitle=$('panelTitle'),panelText=$('panelText'),mainAction=$('mainAction'),powerStatus=$('powerStatus'),boardEl=$('board');
 let W=0,H=0,dpr=1,mode='menu',lastTime=0,elapsed=0,score=0,best=Number(localStorage.getItem('spaceJetBest')||0),nextShieldAt=60;
 let player={x:0,y:0,tx:0,ty:0,shield:0};
 let bullets=[],objects=[],particles=[],stars=[],dragging=false,shootClock=0,spawnClock=0,screenShake=0;
 let musicOn=localStorage.getItem('spaceJetMusic')!=='off',sfxOn=localStorage.getItem('spaceJetSfx')!=='off';
 let audioCtx=null,sfxBus=null,musicBus=null,musicNodes=[],musicTimer=null,musicStep=0;
 bestEl.textContent=best;
-
 function resize(){
  const r=game.getBoundingClientRect(); W=r.width;H=r.height;dpr=Math.min(window.devicePixelRatio||1,2);
  canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
@@ -86,7 +100,6 @@ function resize(){
 function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
 window.addEventListener('resize',resize);resize();
 function createStars(){stars=[];for(let i=0;i<105;i++)stars.push({x:Math.random()*W,y:Math.random()*H,z:.4+Math.random()*1.8,alpha:.25+Math.random()*.7,phase:Math.random()*7});}
-
 // Original synthesized audio: no downloaded music or sound files are required.
 function setupAudio(){
  if(audioCtx){if(audioCtx.state==='suspended')audioCtx.resume();return;}
@@ -121,14 +134,13 @@ function noise(duration=.28,volume=.2){
  if(!sfxOn||!audioCtx||!sfxBus)return;const len=Math.floor(audioCtx.sampleRate*duration),buf=audioCtx.createBuffer(1,len,audioCtx.sampleRate),data=buf.getChannelData(0);for(let i=0;i<len;i++)data[i]=(Math.random()*2-1)*(1-i/len);const src=audioCtx.createBufferSource(),filter=audioCtx.createBiquadFilter(),g=audioCtx.createGain();src.buffer=buf;filter.type='lowpass';filter.frequency.value=1100;g.gain.value=volume;src.connect(filter);filter.connect(g);g.connect(sfxBus);src.start();
 }
 function sfx(kind){if(!sfxOn)return;if(kind==='shoot')tone(720,.075,'square',.045,390);if(kind==='boom'){noise(.32,.28);tone(115,.24,'sawtooth',.12,42);}if(kind==='pickup'){tone(520,.12,'sine',.11,780);setTimeout(()=>tone(780,.16,'sine',.09,1040),75);}if(kind==='hit'){tone(155,.3,'sawtooth',.18,48);noise(.18,.1);}if(kind==='shield')tone(300,.42,'sine',.12,900);}
-
 function toggleMusic(){musicOn=!musicOn;setupAudio();setAudioButtons();}
 function toggleSfx(){sfxOn=!sfxOn;setupAudio();setAudioButtons();}
 $('musicBtn').addEventListener('click',toggleMusic);$('menuMusic').addEventListener('click',toggleMusic);
 $('sfxBtn').addEventListener('click',toggleSfx);$('menuSfx').addEventListener('click',toggleSfx);
 setAudioButtons();
-
 function setOverlay(title,text,button,action,showSettings=true){
+boardEl.classList.add('hidden');
  panelTitle.textContent=title;panelText.innerHTML=text;mainAction.textContent=button;mainAction.onclick=action;
  document.querySelector('.settings').classList.toggle('hidden',!showSettings);overlay.classList.remove('hidden');
 }
@@ -144,18 +156,15 @@ function startGame(){
  player.x=W/2;player.tx=W/2;player.y=H*.76;player.ty=H*.76;player.shield=0;
  mode='playing';overlay.classList.add('hidden');lastTime=performance.now();updateHud();if(musicOn)startMusic();
 }
-
 function pauseGame(){if(mode!=='playing')return;mode='paused';stopMusic();setOverlay('MISSION PAUSED','Take a breather, pilot.<br>Your mission is safely paused.','RESUME MISSION',resumeGame,true);}
 function resumeGame(){if(mode!=='paused')return;setupAudio();if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume();mode='playing';overlay.classList.add('hidden');lastTime=performance.now();if(musicOn)startMusic();}
 async function submitScore(finalScore) {
   const telegram = window.Telegram?.WebApp;
   const initData = telegram?.initData;
-
   if (!initData) {
     console.warn("Game is not opened as a Telegram Mini App");
     return;
   }
-
   try {
     const result = await fetch(
       "https://cnxdqbtfuvsuxlnjdnsh.supabase.co/functions/v1/save-score",
@@ -170,35 +179,81 @@ async function submitScore(finalScore) {
         })
       }
     );
-
     const data = await result.json();
-
     if (!result.ok) {
       throw new Error(data.error || "Score submission failed");
     }
-
     console.log("🏆 Score saved:", data);
   } catch (error) {
     console.error("Leaderboard error:", error);
   }
 }
- function endGame(reason='MISSION FAILED'){
+ 
+// ---------- LEADERBOARD ----------
+const LEADERBOARD_URL='https://cnxdqbtfuvsuxlnjdnsh.supabase.co/functions/v1/get-leaderboard';
+function myTelegramId(){try{return window.Telegram?.WebApp?.initDataUnsafe?.user?.id||null;}catch(e){return null;}}
+function boardMessage(text){
+ boardEl.innerHTML='';
+ const h=document.createElement('h2');h.textContent='LEADERBOARD';
+ const m=document.createElement('div');m.className='boardMsg';m.textContent=text;
+ boardEl.append(h,m);boardEl.classList.remove('hidden');
+}
+function renderBoard(data){
+ const top=Array.isArray(data.top)?data.top:[];
+ const me=data.me||null;
+ boardEl.innerHTML='';
+ const h=document.createElement('h2');h.textContent='LEADERBOARD';boardEl.appendChild(h);
+ if(!top.length){boardMessage('No scores yet.');return;}
+ const list=document.createElement('div');list.id='boardList';
+ top.forEach((p,i)=>{
+  const row=document.createElement('div');
+  row.className='row'+(i<3?' top'+(i+1):'')+(me&&me.rank===i+1?' me':'');
+  const rk=document.createElement('span');rk.className='rk';rk.textContent='#'+(i+1);
+  const nm=document.createElement('span');nm.className='nm';nm.setAttribute('dir','auto');nm.textContent=p.name||'Pilot';
+  const sc=document.createElement('span');sc.className='sc';sc.textContent=p.score;
+  row.append(rk,nm,sc);list.appendChild(row);
+ });
+ boardEl.appendChild(list);
+ if(me&&me.rank){
+  const r=document.createElement('div');r.id='myRank';
+  r.innerHTML='YOUR RANK: <b></b> · BEST: <b></b>';
+  const b=r.querySelectorAll('b');b[0].textContent='#'+me.rank;b[1].textContent=me.score;
+  boardEl.appendChild(r);
+  if(me.score>best){best=me.score;try{localStorage.setItem('spaceJetBest',best);}catch(e){}bestEl.textContent=best;}
+ }
+ boardEl.classList.remove('hidden');
+}
+async function loadLeaderboard(){
+ if(mode!=='over')return;
+ boardMessage('Loading...');
+ try{
+  const res=await fetch(LEADERBOARD_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({telegram_id:myTelegramId()})});
+  const data=await res.json();
+  if(!res.ok)throw new Error(data.error||'Leaderboard failed');
+  if(mode!=='over')return; // player already pressed retry
+  renderBoard(data);
+ }catch(err){
+  console.error('Leaderboard load error:',err);
+  if(mode==='over')boardMessage('Could not load leaderboard.');
+ }
+}
+
+function endGame(reason='MISSION FAILED'){
   if(mode!=='playing')return;
  mode='over';stopMusic();
-  submitScore(score);
+  const savePromise=submitScore(score);
  if(score>best){best=score;localStorage.setItem('spaceJetBest',best);}
  bestEl.textContent=best;
  setOverlay(reason,'FINAL SCORE: <b>'+score+'</b><br>PERSONAL BEST: <b>'+best+'</b><br><br>Every incoming threat must be destroyed.','RETRY MISSION',startGame,true);
+boardMessage('Loading...');
+savePromise.then(loadLeaderboard);
 }
-
 $('pauseBtn').addEventListener('click',pauseGame);
 mainAction.onclick=startGame;
-
 function pointFromEvent(e){const r=game.getBoundingClientRect();player.tx=clamp(e.clientX-r.left,38,W-38);player.ty=clamp(e.clientY-r.top,105,H-82);}
 game.addEventListener('pointerdown',e=>{if(mode!=='playing'||e.target.closest('button'))return;if(e.pointerType!=='mouse'){dragging=true;try{game.setPointerCapture(e.pointerId);}catch(err){}}pointFromEvent(e);});
 game.addEventListener('pointermove',e=>{if(mode!=='playing'||e.target.closest('button'))return;if(e.pointerType==='mouse'||dragging)pointFromEvent(e);});
 ['pointerup','pointercancel','pointerleave'].forEach(ev=>game.addEventListener(ev,()=>{dragging=false;}));
-
 function currentDifficulty(){return 1+Math.min(elapsed/75,1.5);}
 function spawnObject(){
  // The normal stream contains only dangerous objects: rocks and mines.
@@ -212,7 +267,6 @@ function spawnShield(){
  const baseSpeed=125;
  objects.push({type:'shield',x:34+Math.random()*(W-68),y:-48,size:16,rot:Math.random()*6,spin:(Math.random()-.5)*1.2,baseSpeed,speed:baseSpeed*currentDifficulty(),hp:1,pulse:Math.random()*6});
 }
-
 function fire(){
  const offsets=[-7,7];offsets.forEach(off=>bullets.push({x:player.x+off,y:player.y-39,vx:0,vy:-680,life:1.8}));sfx('shoot');
 }
@@ -223,8 +277,6 @@ function collect(o){
  }
  updateHud();
 }
-
-
 // Draw a detailed top-down F-35-inspired aircraft silhouette in Canvas.
 function drawJet(x,y,now){
  ctx.save();ctx.translate(x,y);const scale=.88;ctx.scale(scale,scale);
@@ -270,7 +322,6 @@ function drawObject(o,now){
  }
  ctx.restore();
 }
-
 function render(now){
  ctx.save();if(screenShake>0){ctx.translate((Math.random()-.5)*screenShake,(Math.random()-.5)*screenShake);}
  const bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#07152c');bg.addColorStop(.52,'#102447');bg.addColorStop(1,'#030a18');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
@@ -333,7 +384,6 @@ function update(dt){
  particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.08,dt);p.vy*=Math.pow(.08,dt);p.life-=dt;});particles=particles.filter(p=>p.life>0);
  updateHud();
 }
-
 // A single permanent animation loop drives menu, gameplay and pause screens.
 // This avoids competing requestAnimationFrame loops when the mission starts/resumes.
 function animationLoop(now){
